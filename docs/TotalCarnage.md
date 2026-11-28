@@ -15,6 +15,7 @@
 
 - **[Cheats](#cheats)** (Cheats menu): 11 cheats: infinite ammo, orbital, shields and speedboots, no sprite collisions, no cluster bomb duds, all keys, and infinite lives and bombs for each player.
 - **[Passwords](#passwords)** (main page, Off or On): a window over the game, on Total Carnage's own title screen, with how to enter a warp code at the PASSWORD REQUIRED disc, the 16 codes by mission with where each warps to, and the Weasel and Orcus warp bonuses. The game waits while it shows.
+- **ADPCM Tempo** (Sound Options page: Original, MAME; Original by default): the music on the ADPCM sound board. Original holds the YM2151's interrupt line 2.2 µs, so no tick of the music is lost, and runs the YM2151 0.758 % (13 cents) above the board's nominal clock, as measured on a real board; MAME is the nominal clock with the interrupt passed straight through, as MAME plays it, about 6 % slower and 13 cents lower. See [Extra content](ExtraContent.md#sound).
 - **Twin-stick fire** from B1-B4 (two together fire diagonally) or the right analog stick.
 - **Opposite directions**: Up with Down and Left with Right never reach the game, on the move stick or the fire stick; the one pressed last wins.
 - **Start/Bomb**: Start also throws a bomb in a game.
