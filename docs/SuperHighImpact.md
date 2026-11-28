@@ -14,6 +14,7 @@
 ## Extra content
 
 - **[Cheats](#cheats)** (Cheats menu): 6 cheats: infinite time for each of the four players and for the quarter, and End Quarter Now.
+- **[Attract Sound](#attract-sound)** (Sound Options page: Original, Always On; Original by default): keeps the attract mode's sound playing; the game silences it after 3 minutes. Revisions LA2 and LA1 and prototype 6.0; prototypes 4.0 and 5.0 do not show the page.
 - **[Octopus Bookkeeping shortcut](#hidden-developer-menu-octopus-bookkeeping)** (Hidden Items, revisions LA2 and LA1): the core plays the 27-press code for you, in about 3 seconds. The game accepts it only while attract mode shows HIGHEST PAID SUPERSTARS, so the core says "Not now" at any other time instead of spoiling the code. The prototypes have no menu and do not show the item.
 - **Readable Coinage menu**: the USA settings, so all six can be reached from the OSD, written short.
 - **Coins 3 and 4** on the third and fourth controllers' Coin buttons.
@@ -47,6 +48,32 @@ cabinet. **Coinage** lists the USA settings: 1 Coin/1 Credit, 2 Coins/1
 Credit, 2C/1C - 4C/3C (2 coins for 1 credit, 4 coins for 3), 2C/1C - 4C/4C,
 ECA and Free Play. With **Country** at German or French the same positions
 give that country's coin values, as on the operator's DIP switch chart.
+
+## Attract Sound
+
+In attract mode the game plays its sound, but only for a while: a counter in the
+attract sequence runs out after 3 minutes from power-up (in MAME) and from then
+on the game keeps quiet until it is started again. The service menu's
+**ATTRACT MODE SOUNDS** adjustment can also turn the sound off from the start.
+
+**OSD → Sound Options → Attract Sound** (Original, Always On; Original by
+default) keeps the sound playing. Always On changes two instructions of the
+game's program as the CPU fetches them, the two places that switch the sound
+off (the adjustment's, at the start of attract mode, and the counter's); each
+stores "not off" instead. Original is the game as it was made. Nothing is
+written to the ROM or the CMOS, and the sound during a game is the game's own
+either way.
+
+- **When to set it:** in the OSD at any time before the game goes quiet. If it
+  has already gone quiet, Always On does not bring the sound back at once; a
+  Reset does.
+- **Checked in MAME 0.264**, 7½ minutes of attract mode on revisions LA2 and LA1
+  and prototype 6.0: without the patch the sound commands stop at 3 minutes,
+  with it they continue to the end. Not yet tried on a MiSTer.
+- **Prototypes 4.0 and 5.0** do not show the page. Prototype 5.0 never silences
+  its sound by itself (15 minutes in MAME, with and without the patch), and
+  prototype 4.0 hangs after its first demo screen in MAME, so the patch could not
+  be checked there.
 
 ## Hidden developer menu: Octopus Bookkeeping
 
