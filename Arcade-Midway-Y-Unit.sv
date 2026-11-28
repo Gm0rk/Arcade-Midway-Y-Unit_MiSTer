@@ -66,6 +66,7 @@ localparam CONF_STR = {
 	"H1P1O[78:74],CRT V-Shift,0,+1,+2,+3,+4,+5,+6,+7,+8,+9,+10,+11,+12,+13,+14,+15,-16,-15,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1;",
 	"H1P1O[107:104],CRT V-Size,0,+1,+2,+3,+4,+5,+6,+7,-7,-6,-5,-4,-3,-2,-1;",
 	"H1P1O[108],CRT V-Size Mode,PVM,Cabinet;",
+		"HCP4,Sound Options;",
 	"-;",
 	`FMOVES_MENU,
 	"H5HBO[113:110],Fixed AI Difficulty,Off,0,1,2,3,4,5,6,7,8,9;",
@@ -80,6 +81,9 @@ localparam CONF_STR = {
 	"H3P2T[16],Octopus Bookkeeping;",
 	"H6P2T[17],Reptile Fight Next;",
 	"H6P2O[18],Moon Silhouettes Always,Off,On;",
+		"P4-;",
+		"HEP4O[114],Attract Sound,Original,Always On;",
+		"HDP4O[115],ADPCM Tempo,Original,MAME;",
 	"O[9],Service Mode,Off,On;",
 	"O[8],Pause when OSD is open,On,Off;",
 	`FMOVES_PAGES,
@@ -123,6 +127,8 @@ wire        is_mk;                          // Mortal Kombat: Move List and Auto
 wire        is_tc;                          // Total Carnage: Passwords
 wire        rep_items;                      // Mortal Kombat with Reptile: his Hidden Items lines
 wire        lvl_items;                      // Mortal Kombat with the CPU level's address: Fixed AI Difficulty
+wire        snd_items;                      // the set has an Attract Sound patch (Sound Options)
+wire        tempo_items;                    // the set has the ADPCM sound board: ADPCM Tempo (Sound Options)
 wire        info_req;
 wire  [7:0] info;
 
@@ -138,7 +144,7 @@ hps_io #(.CONF_STR(CONF_STR), .CONF_STR_BRAM(1), .WIDE(1)) hps_io
 
 	.buttons             (buttons),
 	.status              (status),
-	.status_menumask     ({4'd0, ~lvl_items, status[30:28], ~is_tc, ~rep_items, ~is_mk, ~sec_item_page, ~sec_item_octo, ~sec_item_ejb, ~status[101], 1'b0}),
+	.status_menumask     ({1'b0, ~snd_items, ~tempo_items, ~(snd_items | tempo_items), ~lvl_items, status[30:28], ~is_tc, ~rep_items, ~is_mk, ~sec_item_page, ~sec_item_octo, ~sec_item_ejb, ~status[101], 1'b0}),
 	.info_req            (info_req),
 	.info                (info),
 
@@ -804,8 +810,10 @@ wire [15:0] cpu_wd, cpu_rdata;
 
 // ROM index 1 (tools/yunit_fmoves.py): word 0 the game id, words 0x10-0x2F
 // the finishing moves' fight variables, 0x30-0x34 the Hidden Items page's
-// state word, 0x40-0x61 Reptile (program patches, his flag), 0x70-0x7D the
-// fatality handlers' sites (direct finishers)
+// state word, 0x40-0x5F program patches (Reptile, Attract Sound), 0x60-0x61
+// Reptile's flag, 0x62 the CPU level word, 0x63 the game state word of a set
+// without the hidden menu (Fixed AI Difficulty), 0x70-0x7D the fatality
+// handlers' sites (direct finishers)
 reg  cfg1_dl_d = 1'b0;
 wire cfg1_dl   = ioctl_download && ioctl_index == 16'd1;
 always @(posedge clk_sys) cfg1_dl_d <= cfg1_dl;
@@ -857,10 +865,31 @@ secret_menu secret_menu
 // turns on its program patches in the board (rtl/midway_yunit.sv, "Program
 // ROM patches"). A third line, "Reptile Hints Always" (O[19], patch option
 // 3), was removed in Build 102 (the Cheats menu has "Always have Reptile
-// Clues"); MRAs of earlier builds still carry its patches, which stay off.
+// Clues"); patch option 3 is now the Attract Sound patch (see below), so the
+// MRAs of Builds 30 to 101, which still carry the old patches, belong to
+// those builds' cores.
+//
+// Sound Options (Mortal Kombat, High Impact Football, Super High Impact,
+// Terminator 2, Total Carnage)
+//
+// The games silence their attract-mode sound after a few minutes with a
+// one-way flag (and at the start when the service-menu adjustment is off).
+// "Attract Sound" (O[114]: Original, Always On) turns on the set's patch
+// option 3: one program ROM word (Mortal Kombat) or two (High Impact, Super
+// High Impact) that keep the flag from being set (tools/yunit_fmoves.py,
+// "Attract Sound"). The item is there only for the sets whose MRA has the
+// patch (menu mask bit 14). A game that has already muted its sound unmutes
+// at the next start of its attract sequence (after a game, or Reset).
+//
+// "ADPCM Tempo" (O[115]: Original, MAME; 0 = Original) is the ADPCM sound
+// board's YM2151 interrupt hold and clock (rtl/sound/williams_sound.sv,
+// "YM2151 interrupt line"): Mortal Kombat (not the Yawdim bootlegs, which
+// have a Z80 board), Terminator 2, Total Carnage (menu mask bit 13). The page
+// is there when it has an item (bit 12).
 //////////////////////////////////////////////////////////////////
 
-reg         rep_has = 1'b0;      // the set has Reptile patches
+reg         rep_has = 1'b0;      // the set has Reptile patches (options 1 and 2)
+reg         snd_has = 1'b0;      // the set has an Attract Sound patch (option 3)
 reg  [27:0] rep_flag;            // his flag's word address
 reg         rep_arm;             // Reptile Fight Next set
 reg         rep_trig_d;
@@ -873,10 +902,14 @@ always @(posedge clk_sys) begin
 	rep_msg_set <= 1'b0;
 	rep_msg_clr <= 1'b0;
 
-	if (cfg1_start)
+	if (cfg1_start) begin
 		rep_has <= 1'b0;
-	else if (cfg1_rep && cfg1_word[1:0] == 2'd1 && ioctl_dout[10:8] != 3'd0)
-		rep_has <= 1'b1;
+		snd_has <= 1'b0;
+	end
+	else if (cfg1_rep && cfg1_word[1:0] == 2'd1) begin
+		if (ioctl_dout[10:8] == 3'd1 || ioctl_dout[10:8] == 3'd2) rep_has <= 1'b1;
+		if (ioctl_dout[10:8] == 3'd3)                             snd_has <= 1'b1;
+	end
 	if (cfg1_wr && ioctl_addr[26:9] == 18'd0 && cfg1_word == 8'h60) rep_flag[15:0]  <= ioctl_dout;
 	if (cfg1_wr && ioctl_addr[26:9] == 18'd0 && cfg1_word == 8'h61) rep_flag[27:16] <= ioctl_dout[11:0];
 
@@ -892,8 +925,12 @@ always @(posedge clk_sys) begin
 end
 
 assign rep_items = is_mk & rep_has;
+assign snd_items   = snd_has;
+assign tempo_items = cfg_adpcm;
 
-wire [2:0] rep_patch_en = {3{rep_items}} & {1'b0, status[18], rep_arm};
+// program ROM patch options 1-3: Reptile Fight Next, Moon Silhouettes Always,
+// Attract Sound (Always On); see "Attract Sound" below
+wire [2:0] yu_patch_en = {snd_items & status[114], rep_items & status[18], rep_items & rep_arm};
 
 //////////////////////////////////////////////////////////////////
 // Fixed AI Difficulty (Mortal Kombat)
@@ -909,17 +946,34 @@ wire [2:0] rep_patch_en = {3{rep_items}} & {1'b0, status[18], rep_arm};
 // Mortal Kombat set). ROM index 1 word 0x62 is the
 // word's main RAM word address (tools/yunit_fmoves.py, level_scan); 0: the
 // MRA has none, and the option is hidden. O[113:110]: 0 Off, 1-10 level 0-9.
+//
+// The attract mode's demo fights keep the game's own level (level 5): the
+// board lets the demo's level write through while the game state word is 1
+// (rtl/midway_yunit.sv, "Fixed AI difficulty"). The state word's main RAM word
+// address is the Hidden Items page's (word 0x30, every set that has the hidden
+// menu), or word 0x63 (a set without the menu, Mortal Kombat prototype rev
+// 4.0 07-14-92; a word 0x63 is used first). With neither (an MRA from before
+// Build 114 of a set without the menu) the demo fights use the chosen level.
 //////////////////////////////////////////////////////////////////
 
 reg  [15:0] lvl_wa = 16'd0;
+reg  [15:0] lvl_sec_a = 16'd0;                     // word 0x30
+reg  [15:0] lvl_att_a = 16'd0;                     // word 0x63
 always @(posedge clk_sys) begin
-	if (cfg1_start)
-		lvl_wa <= 16'd0;
-	else if (cfg1_wr && ioctl_addr[26:9] == 18'd0 && cfg1_word == 8'h62)
-		lvl_wa <= ioctl_dout;
+	if (cfg1_start) begin
+		lvl_wa    <= 16'd0;
+		lvl_sec_a <= 16'd0;
+		lvl_att_a <= 16'd0;
+	end
+	else if (cfg1_wr && ioctl_addr[26:9] == 18'd0) begin
+		if (cfg1_word == 8'h62) lvl_wa    <= ioctl_dout;
+		if (cfg1_word == 8'h30) lvl_sec_a <= ioctl_dout;
+		if (cfg1_word == 8'h63) lvl_att_a <= ioctl_dout;
+	end
 end
 
 assign lvl_items = is_mk && (lvl_wa != 16'd0);
+wire [15:0] lvl_att_wa = !lvl_items ? 16'd0 : (lvl_att_a != 16'd0) ? lvl_att_a : lvl_sec_a;
 wire [3:0] lvl_opt = status[113:110];
 wire        ch_ovf;                          // the last cheat transfer held more units than the engine takes
 wire  [5:0] ch_units;                        // units held by the cheat engine
@@ -1074,7 +1128,7 @@ midway_yunit board
 	.patch_we       (cfg1_rep),
 	.patch_wa       (5'(cfg1_word - 8'h40)),
 	.patch_wd       (ioctl_dout),
-	.patch_en       (rep_patch_en),
+	.patch_en       (yu_patch_en),
 
 	.fp_en          (fm_fp_en),
 	.fp_addr        (fm_fp_addr),
@@ -1084,6 +1138,7 @@ midway_yunit board
 	.lvl_on         (lvl_on),
 	.lvl_val        (lvl_val),
 	.lvl_wa         (lvl_wa),
+	.lvl_att_wa     (lvl_att_wa),
 
 	.ch_clr         (rom_download),
 	.ch_dl          (ioctl_download && ioctl_index == 16'd255),
@@ -1166,6 +1221,7 @@ williams_sound sound
 	.pause      (pause),
 
 	.adpcm      (cfg_adpcm),
+	.tempo_fix  (~status[115]),
 	.prot_mode  (cfg_sprot_mode),
 	.prot_start (cfg_sprot_start),
 	.prot_end   (cfg_sprot_end),
