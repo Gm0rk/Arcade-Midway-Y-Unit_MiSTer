@@ -13,12 +13,14 @@
 
 ## Extra content
 
-Mortal Kombat has the most extras: six OSD features and its own button layout.
+Mortal Kombat has the most extras: eight OSD features and its own button layout.
 
 - **[Cheats](#cheats)** (Cheats menu): 23 cheats, among them infinite energy, one button fatalities, hit anywhere, no blocking, single round matches and Reptile's clues. They are the T-Unit game's, found in each Y-Unit ROM by matching the code.
 - **[Auto Finishing Moves](#auto-finishing-moves)** (main page): pick a fighter's fatality, and the core enters it on the round winner's controls at the next FINISH HIM, for either player. The distance is measured the way the game does it, from the fighters' centres. Messages say when the fighter is too far or too close, the move waits for another fighter's FINISH HIM, FINISH HIM is over, the move was not taken, or it was cleared. **Clear the set move** drops it. The core does not type the combination: it has the game's own test of it answer yes while the move plays and taps only the move's key.
 - **[Move List](#move-list)** (Off, On): a reference window over the dimmed title screen with each fighter's special moves, fatality and the distance it needs, and The Pit's uppercut in the footer. With the OSD closed, Left or Right turns to the other page. The game waits while it shows.
-- **[Fixed AI Difficulty](#fixed-ai-difficulty)** (main page: Off, 0 to 9; Off by default): holds the CPU opponent at one of the game's ten levels, 0 (easiest) to 9, from the first fight to the last, as the Fixed AI Difficulty of Mortal Kombat: Legacy Kollection does. Off is the game's own curve, which starts easy and gets harder with every match you win. Set it in the OSD before you press Start to begin a game. Shang Tsung follows it like any fighter; Goro much less (see [Fixed AI Difficulty](#fixed-ai-difficulty)).
+- **[Fixed AI Difficulty](#fixed-ai-difficulty)** (main page: Off, 0 to 9; Off by default): holds the CPU opponent at one of the game's ten levels, 0 (easiest) to 9, from the first fight to the last, as the Fixed AI Difficulty of Mortal Kombat: Legacy Kollection does. Off is the game's own curve, which starts easy and gets harder with every match you win. Set it in the OSD before you press Start to begin a game; the attract mode's demo fights keep the game's own level. Shang Tsung follows it like any fighter; Goro much less (see [Fixed AI Difficulty](#fixed-ai-difficulty)).
+- **[Attract Sound](#attract-sound)** (Sound Options page: Original, Always On; Original by default): keeps the attract mode's sound playing; the game silences it after about 7½ minutes. Every set.
+- **ADPCM Tempo** (Sound Options page: Original, MAME; Original by default): the music on the ADPCM sound board. Original holds the YM2151's interrupt line 2.2 µs, so no tick of the music is lost, and runs the YM2151 0.758 % (13 cents) above the board's nominal clock, as measured on a real board; MAME is the nominal clock with the interrupt passed straight through, as MAME plays it, about 6 % slower and 13 cents lower. See [Extra content](ExtraContent.md#sound). Every set but the four Yawdim bootlegs, which have their own Z80 sound board.
 - **[EJB Menu shortcut](#hidden-developer-menu-ejb-menu)** (Hidden Items, every revision except prototype 4.0): plays the 27-press code on the two Block buttons in about 3 seconds, for diagnostics, audits, enter initials and character endings. The game takes the code only in attract mode, not during a game or the game-over screens that follow it. Start 1 and 2 are held released while it plays so a Start press cannot spoil it. Messages report the result.
 - **[Reptile on demand](#reptile)** (Hidden Items, rev 3.0, rev 4.0, the Turbo hacks, the Victor bootleg and the Yawdim bootlegs): Reptile Fight Next and Moon Silhouettes Always (the Cheats menu has Always have Reptile Clues). The core changes a few of the game's instructions as the CPU fetches them; nothing is written to the ROM or the CMOS.
 - **Button layout**: High Punch, Low Punch, High Kick, Low Kick, Block, then Start, Coin, Test, Pause. The board's second Block input stays unused, as the cabinet has one block button per player.
@@ -227,7 +229,11 @@ Legacy Kollection, with the same range. Off leaves the game's own curve.
   game sets the level the moment Start is pressed, before the character
   select, and the core replaces that level with yours, so the first fight is
   already at it. Putting the coin in before or after changes nothing; it is
-  Start that counts. The attract mode's demo fights use it too.
+  Start that counts.
+- **The attract mode** is left alone. Its demo fights are played by two CPU
+  fighters at the game's own demo level, 5, whatever the option says; the
+  option holds the level of a game you start, from the first fight, and Start
+  pressed during a demo fight is a new game like any other.
 - **Changed during a game** (character select, a fight, the continue
   countdown), it takes effect at the next level the game sets, which is when
   the current match ends. Until then the CPU stays at the level it had. Set
@@ -259,6 +265,49 @@ Legacy Kollection, with the same range. Off leaves the game's own curve.
   the Reptile Man hack and the bootlegs, at 0104D6C0 or 0104D6D0 in the
   prototypes and Nifty Kombo (`tools/yunit_fmoves.py`, `level_scan`, finds it
   in every set from the routine that moves the level).
+- One write is let through: the demo's. The game's state word (0104CEB0 in rev
+  1.0 to 4.0 and their variants, 0104CE90 in the prototypes and Nifty Kombo)
+  is 1 all through the attract mode; the demo's setup writes level 5 to the
+  level word there, and a game's start writes the level of the difficulty
+  adjustment (0, 0, 0, 3, 4, or 6 in place of 4 in rev 1.0 and the prototypes)
+  in the same state, one frame before the state turns 4. So a write of 5 while
+  the state is 1 passes and every other write is replaced. The core follows the
+  state word on the CPU's writes to it (`rtl/yunit_lvlpin.sv`); the sets with
+  the hidden menu give its address in the MRA's word 0x30, the prototype rev
+  4.0 (07-14-92), which has no hidden menu, in word 0x63. An older MRA of that
+  set has no such word, and there the demo fights use the level you picked.
+
+## Attract Sound
+
+In attract mode the game plays its sound, but only for a while: a counter in the
+attract sequence runs out after about 7½ minutes (458 seconds in MAME, from
+power-up) and from then on the game keeps quiet until it is started again. It
+also starts quiet when the **Attract Sound** DIP switch is Off.
+
+**OSD → Sound Options → Attract Sound** (Original, Always On; Original by
+default) keeps the sound playing. Always On changes one instruction of the
+game's program as the CPU fetches it: the routine that silences the sound
+returns at once instead, so neither the counter nor the DIP switch can silence
+it. Original is the game as it was made. Nothing is written to the ROM or the
+CMOS, and the sound during a game is the game's own either way.
+
+- **The Sound Options page** is in the OSD of all 17 sets, with ADPCM Tempo
+  as well in every set but the four Yawdim bootlegs. High Impact and Super High
+  Impact have the page too (see their pages).
+- **When to set it:** in the OSD at any time before the game goes quiet. If it
+  has already gone quiet, Always On does not bring the sound back at once; a
+  Reset does.
+- **Checked in MAME 0.264:** on rev 4.0, 15 minutes of attract mode: without
+  the patch the sound commands stop at 458 seconds, with it they continue to
+  the end. On all 17 sets (the Reptile Man hack with the three patches its MRA
+  makes applied), one minute of attract mode with the DIP switch Off: the game
+  sends 8 to 12 sound commands without the patch and 108 to 232 with it. Not
+  yet tried on a MiSTer.
+- The word is found in every set by its code (`tools/yunit_fmoves.py`,
+  `attract_scan`): at FFC8C6F0 in rev 3.0 and 4.0, the Turbo hacks, the Reptile
+  Man hack and the bootlegs, at FFC8BFF0 in rev 2.0, FFC8C110 in rev 1.0,
+  FFC8B980 in prototype 9.0 and the Nifty Kombo hacks, FFC89520 in prototype
+  8.0 and FFC891E0 in prototype 4.0.
 
 ## Hidden developer menu: EJB Menu
 
