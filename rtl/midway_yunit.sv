@@ -42,8 +42,9 @@ module midway_yunit
 	input             vtiming,       // MiSTer option: 0 native frame (54.7 Hz), 1 277 lines
 	                                 // (57.1 Hz); see "Video timing"
 
-	// program ROM patches (Mortal Kombat's Reptile options, ROM index 1
-	// words 0x40-0x5F; see "Program ROM patches" below)
+	// program ROM patches (Mortal Kombat's Reptile options and the Attract
+	// Sound option, ROM index 1 words 0x40-0x5F; see "Program ROM patches"
+	// below)
 	input             patch_clr,     // a new ROM index 1 starts: no patches
 	input             patch_we,
 	input       [4:0] patch_wa,      // {slot, word}
@@ -66,6 +67,7 @@ module midway_yunit
 	input             lvl_on,
 	input       [3:0] lvl_val,       // 0 (easiest) to 9
 	input      [15:0] lvl_wa,        // the level word's main RAM word address (bit address >> 4)
+	input      [15:0] lvl_att_wa,    // the game state word's main RAM word address, 0: none (the attract mode's demo fights keep their level)
 
 	// cheats (MRA <cheats>, ioctl index 255; see rtl/yunit_cheat.sv)
 	input             ch_clr,        // a new ROM download: forget the cheats
@@ -1003,7 +1005,25 @@ wire        req = (b_rd | b_wr) & ~mem_ack & ~b_stale;
 // chosen level instead, so the level never moves. Other values pass: the test
 // menu's CPU board test writes patterns all over main RAM and reads them back
 // (the top level also turns the option off while the test menu is selected).
-wire        lvl_hit = lvl_on && sel_ram && (wa[15:0] == lvl_wa) && (b_wdata < 16'd10);
+//
+// The attract mode's demo fights keep the game's own level: yunit_lvlpin.sv
+// lets the demo's write of level 5 pass (see there).
+wire        lvl_hit;
+yunit_lvlpin u_lvlpin
+(
+	.clk     (clk),
+	.reset   (reset),
+	.on      (lvl_on),
+	.lvl_wa  (lvl_wa),
+	.att_wa  (lvl_att_wa),
+	.sel_ram (sel_ram),
+	.wa      (wa[15:0]),
+	.wd      (b_wdata),
+	.ram_we  (ram_we),
+	.ram_wa  (ram_wa),
+	.ram_wd  (ram_wd),
+	.hit     (lvl_hit)
+);
 
 // Terminator 2 freeze workaround (MAME term2*_hack_w): one main RAM word is
 // forced to zero when written by one specific instruction
