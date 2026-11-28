@@ -14,6 +14,7 @@
 ## Extra content
 
 - **[Cheats](#cheats)** (Cheats menu): 6 cheats: infinite time for each of the four players and for the quarter, and Finish Quarter Now.
+- **[Attract Sound](#attract-sound)** (Sound Options page: Original, Always On; Original by default): keeps the attract mode's sound playing; the game silences it after 6½ minutes. All six sets.
 - **[Octopus Bookkeeping shortcut](#hidden-developer-menu-octopus-bookkeeping)** (Hidden Items, revisions LA1-LA5): the core plays the two switch combinations for you, in about 4 seconds, any time in attract mode. A message reports "code entered", "Not now: the code works in the attract mode" or "Code not taken: try again". The prototype has no menu and does not show the item. It follows the Players DIP switch (4 or 2 players).
 - **Readable Coinage menu**: Coinage lists the USA settings so every one can be reached from the OSD, written short, for example "2C/1C - 4C/3C".
 - **Coins 3 and 4** on the third and fourth controllers' Coin buttons.
@@ -49,6 +50,31 @@ cabinet.
 2C/1C - 4C/3C (2 coins for 1 credit, 4 coins for 3), 2C/1C - 4C/4C, ECA and
 Free Play. With **Country** at German or French the same positions give that
 country's coin values, as on the operator's DIP switch chart.
+
+## Attract Sound
+
+In attract mode the game plays its sound, but only for a while: a counter in the
+attract sequence runs out after 6½ minutes from power-up (8 minutes on the
+prototype, in MAME) and from then on the game keeps quiet until it is started
+again. The service menu's **ATTRACT MODE SOUNDS** adjustment can also turn the
+sound off from the start.
+
+**OSD → Sound Options → Attract Sound** (Original, Always On; Original by
+default) keeps the sound playing. Always On changes two instructions of the
+game's program as the CPU fetches them, the two places that switch the sound
+off (the adjustment's, at the start of attract mode, and the counter's); each
+stores "not off" instead. Original is the game as it was made. Nothing is
+written to the ROM or the CMOS, and the sound during a game is the game's own
+either way.
+
+- **When to set it:** in the OSD at any time before the game goes quiet. If it
+  has already gone quiet, Always On does not bring the sound back at once; a
+  Reset does.
+- **Checked in MAME 0.264**, at least 11 minutes of attract mode on each of the
+  six sets: without the patch the sound commands stop at 6½ minutes (8 on the
+  prototype), with it they continue to the end. Not yet tried on a MiSTer.
+- The words are found in every set by their code (`tools/yunit_fmoves.py`,
+  `attract_scan`).
 
 ## Hidden developer menu: Octopus Bookkeeping
 
