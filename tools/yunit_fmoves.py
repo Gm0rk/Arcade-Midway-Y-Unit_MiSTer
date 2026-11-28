@@ -25,7 +25,8 @@ script holds the lists and makes from them:
   - for tools/mra_gen.py, each set's ROM index 1 words (build()): the RAM
     addresses the move player follows, the game state word the Hidden
     Items page's messages look at, and the program patches of the Hidden
-    Items page's Reptile options (see "Reptile" below)
+    Items page's Reptile options and the Sound Options page's Attract Sound
+    (see "Reptile" and "Attract Sound" below)
 
 The finishing-move player is the T-Unit core's (Arcade-Midway-T-Unit,
 rtl/tunit_fmoves.sv, written for MK rev 5.0, the T-Unit port of the same
@@ -379,12 +380,13 @@ def scan(prog_bytes):
 #   0x30-0x34    Hidden Items page (rtl/secret_menu.sv): word addresses of
 #                the game state and the attract page (0 = none); 1 the set
 #                has the hidden menu, 2 it does not (0: no data, older MRAs)
-#   0x40-0x5F    Reptile (Mortal Kombat, the sets that have him): 8 program
-#                ROM patches of 4 words, {ROM word [15:0]}, {option [10:8],
-#                ROM word [18:16]}, new word, original word (option 0: no
-#                patch, 1 Reptile Fight Next, 2 Moon Silhouettes Always; 3
-#                was Reptile Hints Always, removed in Build 102 (the Cheats
-#                menu has "Always have Reptile Clues"), the board ignores it;
+#   0x40-0x5F    program ROM patches: 8 of 4 words, {ROM word [15:0]},
+#                {option [10:8], ROM word [18:16]}, new word, original word
+#                (option 0: no patch, 1 Reptile Fight Next, 2 Moon
+#                Silhouettes Always (Mortal Kombat, the sets that have
+#                Reptile; his slots come first), 3 Attract Sound, Always On
+#                (Mortal Kombat, High Impact, Super High Impact; before Build
+#                102 option 3 was Reptile Hints Always, see "Reptile" below);
 #                rtl/midway_yunit.sv applies them)
 #   0x60-0x61    the word address of the Reptile flag (set when his fight
 #                starts: Reptile Fight Next is then used up)
@@ -392,6 +394,11 @@ def scan(prog_bytes):
 #                (bit address >> 4, low 16 bits) of the CPU level word, 0 =
 #                none (see "Fixed AI Difficulty" below; the board stores the
 #                chosen level on every CPU write to it)
+#   0x63         Fixed AI Difficulty: the main RAM word address (bit address >> 4,
+#                low 16 bits) of the game state word, for a set whose program
+#                has no hidden menu (the others have it in word 0x30, which the
+#                board uses when this is 0); the attract mode's demo fights keep
+#                their level while it is 1 (see "Fixed AI Difficulty" below)
 #   0x70-0x7D   direct finishers (rtl/yunit_fmoves.sv, rtl/midway_yunit.sv): per
 #                character 0-6 two words, {ROM word address [15:0]} then {valid
 #                [8], ROM word address [18:16]}: the program ROM word of the
@@ -404,8 +411,10 @@ MK_IDS = (6, 7, 8, 14, 15, 16)
 CFG_FM = 0x10
 CFG_SEC = 0x30
 CFG_REP = 0x40
+CFG_SLOTS = 8                    # program patch slots (CFG_REP, 4 words each)
 CFG_REP_FLAG = 0x60
 CFG_LVL = 0x62
+CFG_ATT = 0x63
 CFG_DIRECT = 0x70
 CFG_WORDS = 0x7E
 CFG_MIN_WORDS = 0x35
@@ -533,12 +542,130 @@ def reptile_stored(setname):
     return out, flag
 
 
+# --------------------------------------------------------------------------
+# Attract Sound (Sound Options page: Original, Always On)
+#
+# These games silence their own attract-mode sound with a one-way flag that
+# the sound-sending routines look at (they return while it is not 0). The
+# flag is set
+#   - when the attract sequence starts, if the service-menu adjustment
+#     "Attract-Mode Sound" is off (Mortal Kombat: the same test on the DIP
+#     switch word), and
+#   - when a countdown ends: a counter in the attract process (4 at the start)
+#     is decremented at a point of every attract cycle, so the sound stops
+#     after a fixed time (from the start of attract mode, measured in MAME:
+#     Mortal Kombat about 7.6 minutes, High Impact 6.5 minutes (the prototype
+#     8), Super High Impact 3 minutes).
+# Always On is option 3 of the patch table (the board applies it as the CPU
+# fetches the word, like the Reptile options):
+#   Mortal Kombat   the mute routine (CALLA clear the sound queue / MOVK 1,A0 /
+#                   MOVE A0,@flag / CLR A0 / MOVE A0,*A13(2B0h) / RETS) returns
+#                   at its first word: RETS replaces the CALLA
+#   High Impact,    the two stores of the flag (MOVK 1,A0 / MOVE A0,@flag), one
+#   Super High      after the adjustment test, one at the end of the countdown,
+#   Impact          store 0 instead: CLR A0 replaces the MOVK
+# The program ROM words are found by their code (attract_scan); each set has
+# exactly one site (two for High Impact and Super High Impact) or none.
+# Not offered (checked in MAME 0.264, 15 minutes of attract mode, sound
+# commands per 30 seconds): Super High Impact prototype 5.0 never mutes, with
+# or without the patch, and prototype 4.0 hangs after its first demo screen
+# (MAME's note on that dump: a factory restore is needed), so neither shows
+# the Sound Options page (ATT_NONE). The other games' sets have no patch:
+# Smash T.V., Strike Force and Total Carnage kept their attract sound for the
+# 15 minutes measured in MAME; Trog has no attract-sound adjustment and sends
+# only 6 sound commands in 15 minutes of attract mode; Terminator 2 could not
+# be measured (with a fresh CMOS and a trigger press it goes on to a state that
+# writes the sound port about 880 times a second, not an attract mode). None
+# of the five was examined for a mute flag.
+
+OPT_SOUND = 3
+CLRA0 = 0x5600
+
+
+def attract_scan(p):
+    """[(option, ROM word, new, original)] of the Attract Sound patches of a
+    program ROM, or None (no patch)."""
+    w = p.w
+    # Mortal Kombat: the mute routine
+    m = [i for i in _find(p, [0x0D5F, X, X, 0x1820, 0x0580, X, X, CLRA0, 0xAC0D, 0x02B0, RETS])
+         if w[i + 6] in (0x0104, 0x0105)]
+    if len(m) > 1:
+        raise ValueError('attract sound: %d mute routines' % len(m))
+    if m:
+        return [(OPT_SOUND, m[0], RETS, w[m[0]])]
+    # High Impact, Super High Impact: after the adjustment test (MOVI 0Fh/10h,A0 / CALLA /
+    # JRNE +4 / MOVK 1,A0 / MOVE A0,@flag) and at the end of the countdown (... MOVE A0,*A13(1A0h)
+    # / JRNE / MOVK 1,A0 / MOVE A0,@flag / JR)
+    b = [i + 6 for i in _find(p, [0x09C0, X, 0x0D5F, X, X, 0xCB04, 0x1820, 0x0580, X, X])
+         if w[i + 1] in (0x000F, 0x0010) and w[i + 9] >> 8 == 0x01 and w[i + 10] in (RETS, 0x1880)]
+    if not b:
+        return None
+    flag = (w[b[0] + 2], w[b[0] + 3])
+    out = []
+    for i in _find(p, [0x1820, 0x0580, flag[0], flag[1], 0xC000, X]):
+        short = w[i - 3] == 0xB00D and w[i - 2] == 0x01A0 and w[i - 1] >> 8 == 0xCB and w[i - 1] & 0xFF
+        long_ = w[i - 4] == 0xB00D and w[i - 3] == 0x01A0 and w[i - 2] == 0xCB00
+        if short or long_:
+            out.append(i)
+    if len(b) != 1 or len(out) != 1:
+        raise ValueError('attract sound: %d adjustment and %d countdown stores' % (len(b), len(out)))
+    return [(OPT_SOUND, i, CLRA0, w[i]) for i in sorted(b + out)]
+
+
+# What attract_scan finds in each set (the sets' program ROMs, MAME 0.264 and
+# the Build 112 ROM files), used when the ROMs are not at hand:
+# "option:ROM word=new:original ..."
+ATT_NONE = {'shimpactp4', 'shimpactp5'}        # found by attract_scan, but not offered (see above)
+ATT_SETS = {
+    'mkla1':      '3:048C11=0960:0D5F',
+    'mkla2':      '3:048BFF=0960:0D5F',
+    'mkla3':      '3:048C6F=0960:0D5F',
+    'mkla3bl':    '3:048C6F=0960:0D5F',
+    'mkla4':      '3:048C6F=0960:0D5F',
+    'mknifty':    '3:048B98=0960:0D5F',
+    'mknifty666': '3:048B98=0960:0D5F',
+    'mkprot4':    '3:04891E=0960:0D5F',
+    'mkprot8':    '3:048952=0960:0D5F',
+    'mkprot9':    '3:048B98=0960:0D5F',
+    'mkrep':      '3:048C6F=0960:0D5F',
+    'mkyawdim':   '3:048C6F=0960:0D5F',
+    'mkyawdim2':  '3:048C6F=0960:0D5F',
+    'mkyawdim3':  '3:048C6F=0960:0D5F',
+    'mkyawdim4':  '3:048C6F=0960:0D5F',
+    'mkyturbo':   '3:048C6F=0960:0D5F',
+    'mkyturboe':  '3:048C6F=0960:0D5F',
+    'hiimpact':   '3:0666AB=5600:1820 3:066773=5600:1820',
+    'hiimpact4':  '3:06666C=5600:1820 3:066734=5600:1820',
+    'hiimpact3':  '3:066572=5600:1820 3:066628=5600:1820',
+    'hiimpact2':  '3:06657A=5600:1820 3:066630=5600:1820',
+    'hiimpact1':  '3:0662C6=5600:1820 3:066348=5600:1820',
+    'hiimpactp':  '3:066128=5600:1820 3:0661B0=5600:1820',
+    'shimpact':   '3:066D87=5600:1820 3:066E4B=5600:1820',
+    'shimpactl1': '3:066D48=5600:1820 3:066DF4=5600:1820',
+    'shimpactp6': '3:066FEF=5600:1820 3:06705F=5600:1820',
+}
+
+
+def attract_stored(setname):
+    if setname not in ATT_SETS:
+        return None
+    out = []
+    for t in ATT_SETS[setname].split():
+        o, rest = t.split(':', 1)
+        a, nw = rest.split('=')
+        n, v = nw.split(':')
+        out.append((int(o), int(a, 16), int(n, 16), int(v, 16)))
+    return out
+
+
 # Fixed AI Difficulty (Options: Off, 0 to 9; the Mortal Kombat: Legacy
 # Kollection has the same setting). The game keeps the CPU opponent's level,
 # 0 (easiest) to 9, in one word of main RAM and indexes the AI's tables by it
 # (many 10-entry tables in the program ROM, read through two lookup helpers).
-# It is written by four places only (checked in MAME 0.289, mkla4, a 1-player
-# game won through five matches, with a write tap):
+# It is written by these places (checked in MAME, mkla4, a 1-player game won
+# through five matches and the attract mode, with a write tap; rev 3.0 and
+# later have one more, a fixed 6 at FFCACC50 in rev 4.0 that the checks never
+# reached):
 #   - the game start (RAM clear, then the start level from the DIP
 #     difficulty: 0, 0, 0, 3, 4 for the five settings)
 #   - the adjust function (FFCB48F0 in rev 4.0): level + A1, clamped to 0-9;
@@ -548,9 +675,18 @@ def reptile_stored(setname):
 #     a floor of 2, 3, 3, 4, 5
 #   - after a lost match, with the counter at 8 or more: a floor of 0, 0, 1,
 #     3, 4
+#   - the attract mode's demo setup (FFCB3A20 in rev 4.0, in the routine that
+#     picks the demo's fighters): MOVK 5,A0 / MOVE A0,@level, right after the
+#     zero of the game-start routine; the game state word is 1 (all through the
+#     attract mode)
 # The board replaces the data of every CPU write to the word with the chosen
 # level, so the level never moves; this needs only the word's address, which
-# level_scan finds in every set from the adjust function:
+# level_scan finds in every set from the adjust function. The demo fights are
+# left alone: while the game state word is 1 a write of 5 passes (the board
+# follows the state word on the CPU's writes to it). A real game start also
+# writes in state 1 (one frame before the state turns 4), but the DIP
+# difficulty's start level is never 5 (demo_scan checks the table of every
+# set), so only the demo's write passes:
 #   MOVE @L,A0 / ADD A1,A0 / JRNN +1 / CLR A0 / CMPI 9,A0 / JRLS +1 / MOVK 9,A0
 #   / MOVE A0,@L / RETS
 LVL_SETS = {
@@ -569,6 +705,30 @@ def level_scan(p):
                               0x0580, X, X, 0x0960])
          if w[i + 1] == w[i + 11] and w[i + 2] == w[i + 12]]
     return p.u32(h[0] + 1) if len(h) == 1 else None
+
+
+# The game state word of the sets without the hidden menu (menu_state finds it
+# in the others): MAME 0.264, mkprot4, write tap: 0 at the boot, 1 in the
+# attract mode (frame 60), 4 when a game starts (the same values as in the
+# other prototypes, where it is 0104CE90 too)
+ATT_STATE = {'mkprot4': 0x0104CE90}
+
+
+def demo_scan(p, lv):
+    """(demo level write sites, start level table) of an MK program ROM:
+    MOVK 5,A0 / MOVE A0,@level (the attract mode's demo setup, exactly one),
+    and the game start's level from the DIP difficulty:
+    SLL 4,A0 / ADDI table,A0 / MOVE *A0,A0,0 / MOVE A0,@level (5 words)."""
+    w = p.w
+    lo, hi = lv & 0xFFFF, lv >> 16
+    demo = _find(p, [0x18A0, 0x0580, lo, hi])
+    tab = [i for i in _find(p, [0x2480, 0x0B20, X, X, 0x8400, 0x0580, X, X])
+           if w[i + 6] == lo and w[i + 7] == hi]
+    if len(tab) != 1:
+        return len(demo), None
+    t = p.u32(tab[0] + 2)
+    k = (t - 0xFF800000) >> 4
+    return len(demo), list(w[k:k + 5])
 
 
 # Direct finishers: the handler sites. Every Y Unit MK set has seven handlers
@@ -681,6 +841,7 @@ def build(gid, setname, prog_bytes=None):
         sec, page = SHI_STATE, SHI_PAGE
     elif gid == 3:
         sec = HI_STATE
+    slots = []
     if gid in MK_IDS:
         rp = reptile_stored(setname)
         if prog_bytes is not None:
@@ -689,10 +850,24 @@ def build(gid, setname, prog_bytes=None):
                 raise ValueError('%s: Reptile patches differ from the stored ones' % setname)
         if rp:
             patches, flag = rp
-            for n, (o, a, nw, v) in enumerate(patches):
-                w[CFG_REP + 4 * n:CFG_REP + 4 * n + 4] = [a & 0xFFFF, o << 8 | a >> 16, nw, v]
+            slots += patches
             w[CFG_REP_FLAG], w[CFG_REP_FLAG + 1] = (flag >> 4) & 0xFFFF, flag >> 20
             notes.append('Reptile: %d program patches, flag %08X' % (len(patches), flag))
+    if gid in (3, 4) + MK_IDS:
+        ap = attract_stored(setname)
+        if prog_bytes is not None and setname not in ATT_NONE:
+            sc = attract_scan(Prog(prog_bytes))
+            if ap != sc:
+                raise ValueError('%s: the Attract Sound patches differ from the stored ones' % setname)
+        if ap:
+            slots += ap
+            notes.append('Attract Sound: %d program patches' % len(ap))
+    if len(slots) > CFG_SLOTS:
+        raise ValueError('%s: %d program patches, room for %d' % (setname, len(slots), CFG_SLOTS))
+    for n, (o, a, nw, v) in enumerate(slots):
+        if a >= 1 << 19:
+            raise ValueError('%s: a patch is outside the program ROM' % setname)
+        w[CFG_REP + 4 * n:CFG_REP + 4 * n + 4] = [a & 0xFFFF, o << 8 | a >> 16, nw, v]
     if gid in MK_IDS:
         lv = LVL_SETS.get(setname)
         if prog_bytes is not None:
@@ -704,6 +879,15 @@ def build(gid, setname, prog_bytes=None):
                 raise ValueError('%s: the CPU level word is not in main RAM' % setname)
             w[CFG_LVL] = (lv >> 4) & 0xFFFF
             notes.append('Fixed AI Difficulty: CPU level word %08X' % lv)
+            if prog_bytes is not None:
+                nd, tab = demo_scan(Prog(prog_bytes), lv)
+                if nd != 1 or tab is None or 5 in tab:
+                    raise ValueError('%s: the attract mode demo keeps its level only if the demo writes '
+                                     'level 5 once and the start levels are never 5 (found %d demo writes, '
+                                     'start levels %s)' % (setname, nd, tab))
+            if setname in ATT_STATE:
+                w[CFG_ATT] = (ATT_STATE[setname] >> 4) & 0xFFFF
+                notes.append('Fixed AI Difficulty: game state word %08X (no hidden menu)' % ATT_STATE[setname])
     if gid in MK_IDS:
         ds = direct_stored(setname)
         r = stored(setname)
