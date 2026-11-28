@@ -36,12 +36,18 @@
 //============================================================================
 
 module williams_sound
+#(
+	// clocks of the YM2151 register clock (1.79 MHz, 0.56 us) that the FIRQ
+	// line stays low after jt51 has dropped it; see "YM2151 interrupt line"
+	parameter [2:0] YM_IRQ_HOLD = 3'd4
+)
 (
 	input             clk,             // 96 MHz
 	input             reset,
 	input             pause,
 
 	input             adpcm,           // 1: ADPCM board, 0: CVSD board
+	input             tempo_fix,       // ADPCM Tempo (ADPCM board only): 1 Original, 0 MAME (see "YM2151 interrupt line")
 	input       [1:0] prot_mode,       // 0: none, 1: writes into bank 0 ROM, 2: hidden RAM
 	input      [15:0] prot_start,
 	input      [15:0] prot_end,
@@ -116,6 +122,14 @@ always @(posedge clk) begin
 	end
 end
 
+// The YM2151's clock: the board's 3.579545 MHz, or with ADPCM Tempo at
+// Original (ADPCM board) 3.606686 MHz, 0.758 % higher (see "YM2151
+// interrupt line"). The step changes at once, with no reset.
+localparam [26:0] FM_HZ      = 27'd3579545;
+localparam [26:0] FM_HZ_FAST = 27'd3606686;
+wire        tempo_on = tempo_fix & adpcm;
+wire [26:0] fm_step  = tempo_on ? FM_HZ_FAST : FM_HZ;
+
 reg  [26:0] fm_acc;
 reg         fm_cen, fm_cen_p1, fm_half;
 always @(posedge clk) begin
@@ -125,14 +139,14 @@ always @(posedge clk) begin
 		fm_acc  <= 27'd0;
 		fm_half <= 1'b0;
 	end
-	else if (fm_acc + 27'd3579545 >= 27'd96000000) begin
-		fm_acc    <= fm_acc + 27'd3579545 - 27'd96000000;
+	else if (fm_acc + fm_step >= 27'd96000000) begin
+		fm_acc    <= fm_acc + fm_step - 27'd96000000;
 		fm_cen    <= ~pause;
 		fm_half   <= ~fm_half;
 		fm_cen_p1 <= ~pause & fm_half;
 	end
 	else
-		fm_acc <= fm_acc + 27'd3579545;
+		fm_acc <= fm_acc + fm_step;
 end
 
 reg   [6:0] oki_div;
@@ -217,7 +231,8 @@ end
 //----------------------------------------------------------------------------
 
 wire        pia_irqa, pia_irqb;
-wire        ym_irq_n;
+wire        ym_irq_n;            // the YM2151 interrupt line as the ADPCM board's 6809 sees it (held)
+wire        ym_irq_raw_n;        // jt51's own interrupt line (the CVSD board's PIA CA1)
 reg         cpu_reset_n;
 
 always @(posedge clk)
@@ -236,7 +251,7 @@ mc6809is cpu
 	.BS       (),
 	.BA       (),
 	.nIRQ     (~(adpcm & snd_irq)),
-	.nFIRQ    (adpcm ? ym_irq_n : ~pia_irqa),
+	.nFIRQ    (adpcm ? ym_irq_n : ~pia_irqa),   // ADPCM: the held line
 	.nNMI     (adpcm ? 1'b1 : ~pia_irqb),
 	.AVMA     (),
 	.BUSY     (),
@@ -322,7 +337,7 @@ pia6821 pia
 	.dout    (pia_dout),
 	.pa_in   (8'hFF),
 	.pa_out  (pia_pa),
-	.ca1     (ym_irq_n),
+	.ca1     (ym_irq_raw_n),
 	.ca2_in  (1'b1),
 	.ca2_out (pia_ca2),
 	.pb_in   (cmd_latch),
@@ -367,13 +382,58 @@ jt51 ym
 	.dout    (ym_dout),
 	.ct1     (),
 	.ct2     (),
-	.irq_n   (ym_irq_n),
+	.irq_n   (ym_irq_raw_n),
 	.sample  (),
 	.left    (ym_l),
 	.right   (ym_r),
 	.xleft   (),
 	.xright  ()
 );
+
+//----------------------------------------------------------------------------
+// YM2151 interrupt line
+//
+// The music counts the YM2151's timer A interrupts (FIRQ on the ADPCM board,
+// 27 of them to a tick, 517.9 ticks a second at the board's 3.579545 MHz).
+// The sound program's main loop masks FIRQ, resets the timer flag (register
+// 14h) and unmasks FIRQ again; a timer overflow inside that window is reset
+// before the FIRQ has been taken, and the tick is lost. jt51 (like MAME)
+// drops the interrupt line the moment the flag is reset, so 1.5 to 6 % of the
+// ticks were lost (the program of Mortal Kombat: 488 and 510 ticks a second
+// in the simulation, 491 on the T-Unit core of the same board design). On the
+// real chip the line is still low for a moment after the reset, so the FIRQ
+// is taken.
+//
+// ADPCM Tempo (tempo_fix, the OSD's Sound Options; ADPCM board only):
+//  - Original (1): the line is held low for YM_IRQ_HOLD register clocks (4:
+//    2.2 us) after jt51 releases it, so no tick is lost, and the YM2151 runs
+//    at 3.606686 MHz (FM_HZ_FAST), 0.758 % (13 cents) above the board's
+//    clock: the mean of three tone ratios of the real board against this
+//    sound board's clock (370.0 -> 372.8 Hz, 555.5 -> 559.7 Hz, 813.8 ->
+//    820.0 Hz; the measurements in the T-Unit core's GitHub issue #1, the
+//    same sound board). The tone generator and timer A count the same clock,
+//    so pitch and tempo move together: 521.8 ticks a second with no loss.
+//  - MAME (0): the board's clock and jt51's line straight through, as the
+//    core was before Build 113 and as MAME has it.
+// Either setting applies at once, with no reset; the 6809 and the OKI keep
+// their clocks.
+//
+// ADPCM board only: the CVSD board's PIA latches the falling edge of the
+// line, so a masked FIRQ is not lost there; its PIA keeps the raw line and
+// its YM2151 the board's clock.
+//----------------------------------------------------------------------------
+
+reg   [2:0] ym_irq_hold;
+always @(posedge clk) begin
+	if (reset)
+		ym_irq_hold <= 3'd0;
+	else if (!ym_irq_raw_n)
+		ym_irq_hold <= YM_IRQ_HOLD;
+	else if (fm_cen_p1 && ym_irq_hold != 3'd0)
+		ym_irq_hold <= ym_irq_hold - 3'd1;
+end
+
+assign ym_irq_n = ym_irq_raw_n & (!tempo_on || ym_irq_hold == 3'd0);
 
 reg         cvsd_clk_w, cvsd_dig_w, cvsd_clk_v;
 wire signed [15:0] cvsd_out;
