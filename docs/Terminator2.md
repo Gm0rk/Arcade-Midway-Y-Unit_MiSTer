@@ -17,6 +17,7 @@ Terminator 2 gets its gun control as an [OSD entry](#osd) in the DIP Switches me
 
 - **[Cheats](#cheats)** (Cheats menu): 13 cheats: for each player infinite energy, gun power, missiles, 3-way missiles, the plasma pulse energizer and no human casualties, and Equipment Intact to 0 Now.
 - **Gun Control**: Joystick or Mouse for player 1.
+- **ADPCM Tempo** (Sound Options page: Original, MAME; Original by default): the music on the ADPCM sound board. Original holds the YM2151's interrupt line 2.2 µs, so no tick of the music is lost, and runs the YM2151 0.758 % (13 cents) above the board's nominal clock, as measured on a real board; MAME is the nominal clock with the interrupt passed straight through, as MAME plays it, about 6 % slower and 13 cents lower. See [Extra content](ExtraContent.md#sound).
 - **Aiming**: each player's gun is aimed with the left analog stick (it points directly) or the d-pad (it moves the aim); player 1 can also use the mouse. The crosshairs on screen are the game's own.
 - **Coins 3 and 4** on the third and fourth controllers' Coin buttons.
 
