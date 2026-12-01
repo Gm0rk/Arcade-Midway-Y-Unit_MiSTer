@@ -1,5 +1,7 @@
 # Williams/Midway Y Unit for [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
 
+<img src="https://github.com/Gm0rk/Arcade-Midway-Y-Unit_MiSTer/blob/main/media/Midway_Y-Unit.jpg" alt="Y-Unit Logo">
+
 > **AI disclosure:** this core was developed using AI and MAME as a reference.
 > (Claude, by Anthropic - Opus 5.5 & Sonnet 5.5).
 
